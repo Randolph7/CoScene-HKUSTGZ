@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CoScene</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem("coscene-theme") || ""; }
+    catch {}
+  </script>
+  <style>
+    :root {
+      color-scheme: light; --bg:#fbfaf8; --surface:#fff; --ink:#252623;
+      --muted:#61645e; --line:#dcded6; --accent:#3d583c; --soft:#e8ebe2; --error:#9d3434;
+      font: 16px/1.5 system-ui,"Microsoft YaHei",sans-serif;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark; --bg:#181a18; --surface:#232623; --ink:#f1f2eb;
+      --muted:#b0b5ab; --line:#41473f; --accent:#c4d6a7; --soft:#333b30; --error:#ffb5ac;
+    }
+    @media (prefers-color-scheme:dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme:dark; --bg:#181a18; --surface:#232623; --ink:#f1f2eb;
+        --muted:#b0b5ab; --line:#41473f; --accent:#c4d6a7; --soft:#333b30; --error:#ffb5ac;
+      }
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); }
+    header { border-bottom:1px solid var(--line); }
+    nav, main { width:min(1080px, calc(100% - 36px)); margin:auto; }
+    nav { min-height:64px; display:flex; align-items:center; justify-content:space-between; gap:20px; }
+    a { color:var(--accent); text-underline-offset:4px; }
+    nav a { display:inline-flex; align-items:center; min-height:44px; }
+    main { padding:clamp(24px,5vw,56px) 0; }
+    .heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:end; gap:18px; margin-bottom:24px; }
+    h1,h2,p { margin:0; }
+    h1 { font-size:clamp(30px,5vw,46px); line-height:1.16; letter-spacing:-.035em; }
+    h2 { font-size:16px; }
+    .muted,.meta { color:var(--muted); font-size:14px; }
+    label { display:grid; gap:5px; font-size:14px; }
+    select { min-height:44px; max-width:100%; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; }
+    :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .metrics { display:grid; grid-template-columns:1.15fr 1fr 1fr; gap:12px; }
+    .card, .list { min-width:0; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:18px; }
+    .count { display:block; margin:5px 0; font-size:40px; font-variant-numeric:tabular-nums; line-height:1.15; }
+    .state { display:inline-block; width:fit-content; background:var(--soft); color:var(--accent); border-radius:99px; padding:4px 10px; margin:8px 0; font-weight:650; }
+    .state[data-state="error"], [data-error="true"] { color:var(--error); }
+    .meta { overflow-wrap:anywhere; }
+    .update { margin:14px 0; min-height:22px; }
+    .lists { display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:12px; }
+    ul { list-style:none; margin:8px 0 0; padding:0; }
+    li { display:grid; gap:2px; padding:10px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+    li:first-child { border-top:0; }
+    @media (max-width:700px) {
+      .metrics,.lists { grid-template-columns:1fr; }
+      .heading { align-items:start; }
+    }
+  </style>
+</head>
+<body>
+  <header><nav aria-label="页面导航"><strong>CoScene</strong><span style="display:flex;gap:18px"><a href="/nodes">节点资源</a><a href="/">返回图库</a></span></nav></header>
+  <main>
+    <div class="heading">
+      <div><h1>CoScene</h1><p class="muted">One mesh. Your moments.</p><p id="node" class="muted">算力看板 · 正在连接本机</p></div>
+      <label>执行节点 <select id="device"><option value="">当前设备</option></select></label>
+    </div>
+    <div class="metrics">
+      <section class="card"><h2>正在向量化</h2><strong id="photos" class="count">—</strong><p class="meta">张照片 · 人脸、CLIP 和 BGE</p></section>
+      <section class="card"><h2>OCR</h2><p id="ocr" class="state">读取中</p><p id="ocr-meta" class="meta"></p></section>
+      <section class="card"><h2>BGE</h2><p id="bge" class="state">读取中</p><p id="bge-meta" class="meta"></p></section>
+    </div>
+    <p class="muted update" id="update" role="status" aria-atomic="true">正在读取任务</p>
+    <div class="lists">
+      <section class="list"><h2>正在处理的来源</h2><ul id="active"><li class="muted">正在读取</li></ul></section>
+      <section class="list"><h2>最近执行</h2><ul id="recent"><li class="muted">正在读取</li></ul></section>
+    </div>
+  </main>
+  <script>
+    const el = id => document.getElementById(id);
+    const stages = {face:"人脸向量", clip:"CLIP 向量", ocr:"OCR", bge:"BGE"};
+    const time = seconds => new Date(seconds * 1000).toLocaleTimeString("zh-CN", {hour12:false});
+    async function json(url) {
+      const response = await fetch(url, {cache:"no-store", signal:AbortSignal.timeout(4000)});
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    }
+    function renderList(id, rows, empty) {
+      const items = rows.map(([label, detail]) => {
+        const li = document.createElement("li");
+        const primary = document.createElement("strong");
+        const meta = document.createElement("span");
+        primary.textContent = label;
+        meta.className = "meta";
+        meta.textContent = detail;
+        li.append(primary, meta);
+        return li;
+      });
+      if (!items.length) {
+        const li = document.createElement("li");
+        li.className = "muted";
+        li.textContent = empty;
+        items.push(li);
+      }
+      el(id).replaceChildren(...items);
+    }
+    function amount(task) { return task.photos ? `${task.photos} 张照片` : "文本向量请求"; }
+    function stageState(data, stage) {
+      const config = data[stage];
+      const active = data.active.filter(task => task.stage === stage);
+      const last = data.recent.find(task => task.stage === stage);
+      const providers = stage === "ocr" ? Object.values(config.providers).flat() : config.providers;
+      const backend = providers.includes("CUDAExecutionProvider") ? "CUDA" : providers.length ? "CPU" : "";
+      const state = el(stage);
+      state.dataset.state = !active.length && last?.outcome === "failed" ? "error" : "";
+      state.textContent = !config.enabled ? "未启用" : active.length ? "运行中" :
+        last?.outcome === "failed" ? "空闲 · 上次失败" : "就绪 · 空闲";
+      el(stage+"-meta").textContent = [config.model, backend, active.length ? active.map(amount).join("、") : ""].filter(Boolean).join(" · ");
+    }
+    let previousStatus = "";
+    async function poll() {
+      try {
+        const data = await json("/api/monitor");
+        el("node").textContent = "算力看板 · " + data.node + " · 当前设备";
+        const photos = data.active.filter(task => task.stage !== "ocr").reduce((n, task) => n + task.photos, 0);
+        el("photos").textContent = photos;
+        for (const stage of ["ocr","bge"]) stageState(data, stage);
+        const groups = new Map();
+        for (const task of data.active) {
+          const key = task.source_label;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(stages[task.stage] + " · " + amount(task));
+        }
+        renderList("active", [...groups].map(([source, details]) => [source, details.join(" / ")]), "当前没有运行中的任务");
+        renderList("recent", data.recent.slice(0,10).map(task => [task.source_label,
+          [time(task.finished_at), stages[task.stage], amount(task), task.outcome === "done" ? "完成" : "失败", task.duration_ms + " ms"].join(" · ")]),
+          "本次服务启动后暂无执行记录");
+        const message = photos + " 张照片正在向量化。OCR " + el("ocr").textContent + "。BGE " + el("bge").textContent + "。";
+        if (message !== previousStatus) el("update").textContent = previousStatus = message;
+        el("update").dataset.error = "false";
+      } catch {
+        el("photos").textContent = "—";
+        for (const stage of ["ocr","bge"]) {
+          el(stage).textContent = "状态未知";
+          el(stage).dataset.state = "";
+          el(stage+"-meta").textContent = "";
+        }
+        renderList("active", [], "等待连接恢复");
+        el("update").dataset.error = "true";
+        const message = "连接中断，重连后将更新。最近执行保留上次读数。";
+        if (message !== previousStatus) el("update").textContent = previousStatus = message;
+      } finally {
+        setTimeout(poll, 1000);
+      }
+    }
+    async function discover() {
+      try {
+        const {nodes} = await json("/api/mesh");
+        const options = [new Option("当前设备", "")];
+        for (const node of nodes) {
+          if (node.self) options[0].textContent = node.name + "（当前）";
+          else if (node.monitor && node.online && node.url) options.push(new Option(node.name, node.url));
+        }
+        const select = el("device");
+        if (document.activeElement !== select) select.replaceChildren(...options);
+      } catch {} finally { setTimeout(discover, 12000); }
+    }
+    el("device").onchange = event => {
+      if (event.target.value) location.assign(new URL("/monitor", event.target.value));
+    };
+    poll();
+    discover();
+  </script>
+</body>
+</html>

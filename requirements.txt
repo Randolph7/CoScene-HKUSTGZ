@@ -1,0 +1,10 @@
+# core: mesh, API, web UI (enough to run with --clip fake --face fake)
+fastapi
+uvicorn[standard]
+python-multipart
+zeroconf
+httpx
+numpy<2.0
+pillow
+pillow-heif        # iPhone HEIC photos (optional, auto-detected)
+anthropic          # only needed for --llm anthropic

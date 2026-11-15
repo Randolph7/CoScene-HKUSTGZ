@@ -1,0 +1,10 @@
+# Face inference; captions and question planning are separately configurable.
+# Face models (InsightFace buffalo_l) run directly on onnxruntime and download on first start
+# to ~/.coscene/models - no `insightface` package / C++ compiler needed.
+-r requirements.txt
+onnxruntime
+opencv-python-headless
+
+# Optional, only for fully-offline nodes started with --clip clip (local CLIP image search):
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install open_clip_torch

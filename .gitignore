@@ -1,0 +1,30 @@
+.venv/
+__pycache__/
+*.pyc
+# per-node index, thumbnails and node id
+data/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+Thumbs.db
+
+# ESP32 Wi-Fi credentials
+firmware/**/secrets.h
+
+# Local model assets, runtime logs and credentials
+*.onnx
+*.onnx_data
+*.log
+*.pid
+.env
+.env.*
+!.env.example
+# ESP32 firmware build output
+firmware/build/
+firmware/*/build/
+# Vendor board drivers, copied in by scripts/setup_esp*.ps1 (not ours to commit)
+firmware/*/src/
+# Private portraits, embedded only in the owner's firmware (scripts/make_photo_asset.py)
+firmware/*/my_photo_asset.h
+

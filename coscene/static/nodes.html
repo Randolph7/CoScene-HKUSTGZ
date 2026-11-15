@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CoScene</title>
+  <style>
+    :root {
+      --bg:#030806; --panel:#06110c; --line:#0f3a24; --line2:#16583a;
+      --g:#39ff88; --g2:#22b866; --dim:#3f7a5a; --amber:#ffb000; --red:#ff4d5e; --cyan:#3ad6ff;
+      --face:#3ad6ff; --ocr:#ff5cf0; --bge:#f4ff52; --clip:#a98cff;
+      --font: "Cascadia Mono","JetBrains Mono",Consolas,"SFMono-Regular",Menlo,"Microsoft YaHei",monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing:border-box; }
+    html,body { margin:0; background:var(--bg); color:var(--g); font:13px/1.45 var(--font); }
+    body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:50;
+      background:repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
+    body::after { content:""; position:fixed; inset:0; pointer-events:none; z-index:49;
+      background:radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.55)); }
+    a { color:var(--cyan); }
+    .glow { text-shadow:0 0 6px rgba(57,255,136,.55); }
+    .amber { color:var(--amber); } .red { color:var(--red); } .cyan { color:var(--cyan); } .dim { color:var(--dim); }
+    .s-face { color:var(--face); } .s-ocr { color:var(--ocr); } .s-bge { color:var(--bge); } .s-clip { color:var(--clip); }
+    .wrap { padding:14px 18px 40px; max-width:1640px; margin:auto; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 20px; border-bottom:1px dashed var(--line2); padding-bottom:10px; }
+    .prompt b { color:var(--cyan); font-weight:400; }
+    .cursor { display:inline-block; width:8px; height:14px; background:var(--g); vertical-align:-2px; animation:blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity:0; } }
+    nav a { margin-left:14px; }
+    h1.banner { margin:14px 0 2px; font-size:clamp(18px,3vw,30px); letter-spacing:.12em; font-weight:700; }
+    h1.banner span { font-size:12px; letter-spacing:0; font-weight:400; }
+    .box { border:1px solid var(--line2); background:var(--panel); position:relative; padding:12px 12px 10px; min-width:0; }
+    .box > .t { position:absolute; top:-9px; left:10px; background:var(--bg); padding:0 6px; color:var(--cyan); font-size:12px; }
+    .kpis { display:grid; grid-template-columns:repeat(8,1fr); gap:10px; margin:16px 0 12px; }
+    .kpi .v { display:block; font-size:24px; line-height:1.2; margin-top:4px; font-variant-numeric:tabular-nums; }
+    .kpi .s { color:var(--dim); font-size:11px; }
+    .mixbar { display:flex; gap:16px; flex-wrap:wrap; margin:0 0 12px; font-size:12px; }
+    .mixbar b { font-weight:400; }
+    .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:6px 0 16px; }
+    button, select, input { font:inherit; color:var(--g); background:#04140c; border:1px solid var(--line2); padding:4px 10px; }
+    button { cursor:pointer; } button:hover { background:#0b2a1a; box-shadow:0 0 8px rgba(57,255,136,.35); }
+    button.rec { color:var(--red); border-color:#6a1f28; }
+    button:disabled { opacity:.4; cursor:default; box-shadow:none; }
+    input.base { width:76px; padding:2px 6px; }
+    .main { display:grid; grid-template-columns:minmax(0,1fr) 460px; gap:16px; align-items:start; }
+    .nodes { display:grid; grid-template-columns:repeat(auto-fill,minmax(380px,1fr)); gap:16px; }
+    .node[data-state="offline"] { border-color:#6a1f28; }
+    .node[data-state="offline"] .t { color:var(--red); }
+    .node[data-state="unsupported"] { opacity:.55; }
+    .node .hd { display:flex; justify-content:space-between; gap:8px; color:var(--dim); font-size:11px; margin-bottom:6px; overflow-wrap:anywhere; }
+    .bar { white-space:pre; overflow:hidden; font-variant-numeric:tabular-nums; }
+    .bar .lbl { display:inline-block; width:5ch; color:var(--dim); }
+    .bar .fill { color:var(--g); } .bar .rest { color:#123222; }
+    .bar.hot .fill { color:var(--amber); } .bar.crit .fill { color:var(--red); }
+    canvas.chart { width:100%; height:84px; display:block; margin:8px 0 6px; border:1px solid var(--line); background:#020604; }
+    canvas.chart[hidden] { display:none; }
+    .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:4px 10px; font-size:12px; margin-top:4px; }
+    .stats span { color:var(--dim); display:block; font-size:10px; }
+    .stats > div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .stats span.red { display:inline; color:var(--red); }
+    .mix { width:100%; border-collapse:collapse; font-size:11.5px; margin-top:8px; font-variant-numeric:tabular-nums; }
+    .mix td { padding:2px 4px; border-top:1px dashed var(--line); white-space:nowrap; }
+    .mix td.src { white-space:normal; color:var(--dim); overflow-wrap:anywhere; }
+    .mix td.num { text-align:right; }
+    .run { animation:pulse 1s infinite; } @keyframes pulse { 50% { opacity:.35; } }
+    .tag { display:inline-block; padding:0 6px; border:1px solid currentColor; font-size:11px; }
+    .inv { margin-top:8px; color:var(--dim); font-size:11px; overflow-wrap:anywhere; border-top:1px dashed var(--line); padding-top:6px; }
+    .side { display:grid; gap:16px; }
+    svg.topo { width:100%; height:300px; display:block; }
+    .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11px; color:var(--dim); }
+    .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:4px; }
+    .log { height:300px; overflow:auto; font-size:11.5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .log div { animation:fadein .4s; } @keyframes fadein { from { background:rgba(57,255,136,.18); } }
+    table.grid2 { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+    .grid2 th, .grid2 td { text-align:right; padding:4px 8px; border-bottom:1px dashed var(--line); white-space:nowrap; }
+    .grid2 th:first-child, .grid2 td:first-child { text-align:left; }
+    .grid2 th { color:var(--cyan); font-weight:400; }
+    .grid2 tr.pool td { color:var(--amber); border-top:1px solid var(--line2); }
+    .tablewrap { overflow-x:auto; }
+    .report { margin-top:16px; }
+    .formula { color:var(--dim); font-size:11px; margin-top:8px; line-height:1.7; }
+    .bneck { margin-top:8px; color:var(--amber); }
+    @media (max-width:1200px) { .main { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(4,1fr); } }
+    @media (max-width:640px) { .kpis { grid-template-columns:repeat(2,1fr); } .nodes { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(2,1fr); } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="prompt glow"><b>root@coscene</b>:<span class="amber">~/fabric</span>$ ./monitor --interval 1s --mesh auto <span class="cursor"></span></div>
+    <div><span id="clock" class="dim"></span><nav style="display:inline"><a href="/monitor">./tasks</a><a href="/">./gallery</a></nav></div>
+  </header>
+  <h1 class="banner glow">CoScene <span class="dim">// One mesh. Your moments.</span></h1>
+
+  <section class="kpis">
+    <div class="box kpi"><span class="t">NODES</span><span class="v glow" id="k-nodes">—</span><span class="s">在线 / 发现</span></div>
+    <div class="box kpi"><span class="t">P_pool</span><span class="v glow" id="k-pool">—</span><span class="s" id="k-pool-s">张/min · 近 60s</span></div>
+    <div class="box kpi"><span class="t">ΣP_i</span><span class="v glow" id="k-sum">—</span><span class="s">单机基线之和</span></div>
+    <div class="box kpi"><span class="t">η_pool</span><span class="v amber" id="k-eta">—</span><span class="s">P_pool / ΣP_i</span></div>
+    <div class="box kpi"><span class="t">S</span><span class="v amber" id="k-s">—</span><span class="s">P_pool / max(P_i)</span></div>
+    <div class="box kpi"><span class="t">DONE/FAIL</span><span class="v glow" id="k-done">—</span><span class="s" id="k-done-s">正确完成 / 失败</span></div>
+    <div class="box kpi"><span class="t">AVG CPU</span><span class="v glow" id="k-cpu">—</span><span class="s">在线节点平均</span></div>
+    <div class="box kpi"><span class="t">AVG GPU</span><span class="v glow" id="k-gpu">—</span><span class="s" id="k-gpu-s">全部 GPU 平均</span></div>
+  </section>
+  <div class="mixbar" id="mixbar"></div>
+
+  <div class="controls">
+    <label>η/S 计量 <select id="unit">
+      <option value="face">face · 人脸向量 (张)</option>
+      <option value="ocr">ocr · 文字识别 (张)</option>
+      <option value="bge">bge · 文本向量 (张)</option>
+      <option value="clip">clip · 图像向量 (张)</option>
+    </select></label>
+    <button id="w-start" class="rec">● START WINDOW</button>
+    <button id="w-stop" disabled>■ STOP</button>
+    <button id="w-json">EXPORT .json</button>
+    <button id="w-csv">EXPORT .csv</button>
+    <span id="w-status" class="dim">测试窗口未开始 · KPI 显示近 60 秒实时值</span>
+  </div>
+
+  <div class="main">
+    <div class="nodes" id="nodes"></div>
+    <div class="side">
+      <div class="box"><span class="t">TOPOLOGY · 实时任务流（来源 → 执行节点）</span>
+        <svg class="topo" id="topo" viewBox="0 0 440 300"></svg>
+        <div class="legend"><span><i style="background:var(--face)"></i>FACE</span><span><i style="background:var(--ocr)"></i>OCR</span><span><i style="background:var(--bge)"></i>BGE</span><span><i style="background:var(--clip)"></i>CLIP</span><span><i style="background:var(--red)"></i>失败</span><span>线宽 = 近 60s 速率 · 光点 = 新完成的任务 · 环 = 本机自算</span></div>
+      </div>
+      <div class="box"><span class="t">FLOW MATRIX · 谁把什么任务交给了谁</span>
+        <div class="tablewrap"><table class="grid2"><thead><tr><th>来源 → 执行</th><th class="s-face">FACE</th><th class="s-ocr">OCR</th><th class="s-bge">BGE</th><th class="s-clip">CLIP</th><th>/min</th></tr></thead><tbody id="matrix"></tbody></table></div>
+        <div class="formula" id="matrix-note">单位：完成的任务数（失败另计）· 无测试窗口时为服务启动以来累计</div>
+      </div>
+      <div class="box"><span class="t">tail -f /var/log/fabric · 设备处理记录</span><div class="log" id="log"></div></div>
+    </div>
+  </div>
+
+  <div class="box report">
+    <span class="t">BENCH REPORT · 单机 vs 算力池</span>
+    <div class="tablewrap"><table class="grid2">
+      <thead><tr><th>NODE</th><th>窗口/s</th><th>DONE</th><th>FAIL</th><th>P_now 张/min</th><th>P_i 基线</th><th>贡献占比</th><th>CPU avg</th><th>CPU peak</th><th>GPU avg</th><th>GPU peak</th><th>RTT</th><th>瓶颈</th><th></th></tr></thead>
+      <tbody id="report"></tbody>
+    </table></div>
+    <div class="bneck" id="bneck">BOTTLENECK &gt;&gt; 等待数据</div>
+    <div class="formula">
+      η_pool = P_pool / Σ P_i × 100% &nbsp;·&nbsp; S = P_pool / max(P_1..P_m) &nbsp;·&nbsp; 只统计 outcome=done 的照片，失败不计入吞吐。η/S 按上方选定的一种任务计量（文档要求同类任务对比）。<br>
+      P_i 基线：让该节点单独运行同类任务（offload=never）时开一个测试窗口，结束后点 “SET P_i” 记为该节点基线；也可直接填写。基线保存在本浏览器。<br>
+      GPU 利用率只说明硬件忙碌程度，不等于有效吞吐。窗口内 CPU/GPU 按 1 秒间隔采样取平均。
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STAGES = ["face", "ocr", "bge", "clip"];
+const COLOR = {face:"#3ad6ff", ocr:"#ff5cf0", bge:"#f4ff52", clip:"#a98cff"};
+const nodes = new Map();          // id -> node state (polled)
+const ext = new Map();            // sources that are not polled nodes (ESP32 boards, unknown IPs)
+const LOG_MAX = 300;
+let unit = "face";
+let win = null;                   // {start, end, unit, nodes:{id:{...}}, flow0:{key:done}}
+let baselines = {};
+try { baselines = JSON.parse(localStorage.getItem("coscene-baselines") || "{}"); } catch {}
+try { unit = localStorage.getItem("coscene-unit") || "face"; } catch {}
+$("unit").value = unit;
+
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? "—" : Number(v).toFixed(d);
+const pct = v => v == null ? "—" : Math.round(v) + "%";
+const gb = mb => mb == null ? "—" : (mb / 1024).toFixed(1) + "G";
+const hhmmss = t => new Date(t * 1000).toLocaleTimeString("zh-CN", {hour12:false});
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const baseOf = n => (baselines[unit] || {})[n.name];
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const peak = a => a.length ? Math.max(...a) : null;
+function saveBaselines() { try { localStorage.setItem("coscene-baselines", JSON.stringify(baselines)); } catch {} }
+
+// sliding-window rate from cumulative counters: samples = [[t, value], ...]
+function pushRate(samples, t, v, span = 60) {
+  samples.push([t, v]);
+  while (samples.length > 2 && t - samples[1][0] >= span) samples.shift();
+  const [t0, v0] = samples[0];
+  return t - t0 >= 3 ? Math.max(0, v - v0) / (t - t0) * 60 : 0;
+}
+
+function asciiBar(label, value, text, width = 26) {
+  const v = Math.max(0, Math.min(100, value ?? 0));
+  const n = Math.round(v / 100 * width);
+  const cls = value == null ? "" : v >= 90 ? "crit" : v >= 70 ? "hot" : "";
+  return `<div class="bar ${cls}"><span class="lbl">${label}</span>[<span class="fill">${"|".repeat(n)}</span><span class="rest">${".".repeat(width - n)}</span>] <span>${esc(text)}</span></div>`;
+}
+
+function log(html, cls = "") {
+  const box = $("log"), line = document.createElement("div");
+  line.className = cls;
+  line.innerHTML = `<span class="dim">[${hhmmss(Date.now() / 1000)}]</span> ${html}`;
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.append(line);
+  while (box.children.length > LOG_MAX) box.firstChild.remove();
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
+function stageTotals(d, stage) {
+  const s = d?.totals?.stages?.[stage] || {};
+  return {done: s.done_photos || 0, fail: s.failed_photos || 0, doneTasks: s.done_tasks || 0, failTasks: s.failed_tasks || 0};
+}
+const unitTotals = d => stageTotals(d, unit);
+
+// ---------- source resolution ----------
+function resolveSource(f, executor) {
+  if (f.source_id && nodes.has(f.source_id)) return nodes.get(f.source_id);
+  const label = f.source_label || "";
+  const head = label.split(" · ")[0];
+  if (label.endsWith("· 本机")) return executor;
+  for (const n of nodes.values()) if (n.name === head) return n;
+  const ip = label.split(" · ").pop();
+  for (const n of nodes.values()) if (n.url && n.url.includes("//" + ip + ":")) return n;
+  const key = "ext:" + (head || ip || "?");
+  if (!ext.has(key)) ext.set(key, {id: key, name: head || ip || "?", external: true, state: "external"});
+  return ext.get(key);
+}
+
+// ---------- flows: exact per (source, executor, stage) counters ----------
+const edges = new Map();     // "src>dst>stage" -> {from, to, stage, done, fail, samples, rate, win0}
+const packets = [];          // animated dots {from, to, stage, fail, t0}
+function trackFlows(n, d) {
+  const now = d.sampled_at;
+  for (const f of d.totals?.flows || []) {
+    const src = resolveSource(f, n);
+    const key = `${src.id}>${n.id}>${f.stage}`;
+    let e = edges.get(key);
+    const done = f.done_tasks || 0, fail = f.failed_tasks || 0;
+    if (!e) {
+      e = {key, from: src, to: n, stage: f.stage, done, fail, samples: [], rate: 0, win0: null};
+      edges.set(key, e);
+      if (win && !win.end) e.win0 = {done: 0, fail: 0};     // edge appeared during the window
+    } else {
+      const dd = done - e.done, df = fail - e.fail;
+      for (let i = 0; i < Math.min(dd, 6); i++) packets.push({e, fail: false, t0: performance.now() + i * 140});
+      for (let i = 0; i < Math.min(df, 3); i++) packets.push({e, fail: true, t0: performance.now() + i * 140});
+      if (df > 0) log(`<span class="red">FAIL</span> ${esc(src.name)} → <b>${esc(n.name)}</b> <span class="s-${f.stage}">${f.stage.toUpperCase()}</span> ×${df}`, "red");
+    }
+    e.from = src; e.done = done; e.fail = fail;
+    e.rate = pushRate(e.samples, now, done);
+  }
+}
+
+// ---------- node cards ----------
+function makeCard(n) {
+  const el = document.createElement("section");
+  el.className = "box node";
+  el.innerHTML = `<span class="t"></span><div class="hd"><span class="where"></span><span class="state"></span></div>
+    <div class="bars"></div><canvas class="chart"></canvas>
+    <div class="stats"></div><table class="mix"></table><div class="inv"></div>`;
+  $("nodes").append(el);
+  n.el = el;
+  n.q = sel => el.querySelector(sel);
+}
+
+function bottleneck(n) {
+  const d = n.data, L = d?.latest;
+  if (n.state === "offline") return ["NODE LOST", "red"];
+  if (n.state === "unsupported") return ["N/A", "dim"];
+  if (!L) return ["…", "dim"];
+  const gpus = L.gpus || [];
+  const gmax = gpus.reduce((m, g) => Math.max(m, g.util ?? 0), 0);
+  const vram = gpus.reduce((m, g) => Math.max(m, g.mem_total_mb ? 100 * g.mem_used_mb / g.mem_total_mb : 0), 0);
+  const mem = L.mem ? 100 * L.mem.used_mb / L.mem.total_mb : 0;
+  const busy = (d.active_tasks || 0) > 0 || STAGES.some(s => (n.stageRate[s] || 0) > 0);
+  if (gmax >= 85) return ["GPU-BOUND", "amber"];
+  if (vram >= 92) return ["VRAM", "red"];
+  if ((L.cpu ?? 0) >= 85) return [gpus.length ? "CPU 预处理" : "CPU-BOUND", "amber"];
+  if (mem >= 92) return ["RAM", "red"];
+  if (n.rtt > 300) return ["NETWORK", "amber"];
+  if (busy && (L.cpu ?? 0) < 50 && gmax < 50) return ["I/O·调度等待", "cyan"];
+  if (!busy) return ["IDLE", "dim"];
+  return ["BALANCED", ""];
+}
+
+function renderCard(n) {
+  const d = n.data, L = d?.latest;
+  n.el.dataset.state = n.state;
+  n.q(".t").textContent = `[ ${n.name}${n.self ? " · local" : ""} ]`;
+  n.q(".where").textContent = (n.self ? (d?.url || location.host) : n.url).replace(/^https?:\/\//, "");
+  const stateTxt = {online: "● ONLINE", offline: "✕ OFFLINE", unsupported: "○ NO /api/sysstats", connecting: "… CONNECT"}[n.state];
+  n.q(".state").innerHTML = `<span class="${n.state === "online" ? "" : n.state === "offline" ? "red" : "dim"}">${stateTxt}</span>`;
+  n.q("canvas").hidden = !L;
+  if (!L || n.state === "offline") {
+    n.q(".bars").innerHTML = n.state === "unsupported"
+      ? `<div class="dim">该节点运行旧版代码，没有资源接口。更新代码并重启后显示。</div>`
+      : n.state === "offline" ? `<div class="red">&gt; connection lost · 节点无响应，已从吞吐统计中移出</div>`
+      : `<div class="dim">sampling…</div>`;
+    if (!L) { n.q(".stats").innerHTML = ""; n.q(".mix").innerHTML = ""; n.q(".inv").textContent = ""; }
+    return;
+  }
+  let bars = asciiBar("CPU", L.cpu, `${pct(L.cpu)}  ${d.cores}T`);
+  if (L.mem) bars += asciiBar("MEM", 100 * L.mem.used_mb / L.mem.total_mb, `${gb(L.mem.used_mb)}/${gb(L.mem.total_mb)}`);
+  for (const g of L.gpus || []) {
+    const extra = [g.temp_c != null ? Math.round(g.temp_c) + "°C" : "", g.power_w != null ? Math.round(g.power_w) + "W" : ""].filter(Boolean).join(" ");
+    bars += asciiBar("GPU" + g.index, g.util, `${pct(g.util)}  ${extra}`);
+    if (g.mem_total_mb) bars += asciiBar("VRAM", 100 * g.mem_used_mb / g.mem_total_mb, `${gb(g.mem_used_mb)}/${gb(g.mem_total_mb)}`);
+  }
+  if (!(L.gpus || []).length) bars += `<div class="bar dim"><span class="lbl">GPU</span> none detected (no nvidia-smi / jetson load)</div>`;
+  n.q(".bars").innerHTML = bars;
+  drawChart(n.q("canvas"), d.history || []);
+  const [bn, bcls] = bottleneck(n), q = d.queue || {}, w = q.worker;
+  n.q(".stats").innerHTML = `
+    <div><span>RUNNING</span>${d.active_tasks || 0}</div>
+    <div><span>QUEUE · SLOT</span>${q.compute_queue ?? 0}${w ? ` · ${w.active}` : ""}</div>
+    <div><span>RTT</span>${fmt(n.rtt)} ms</div>
+    <div><span>BOTTLENECK</span><span class="tag ${bcls}">${bn}</span></div>`;
+  // per-stage task mix: what this node is executing, and for whom
+  const running = {};
+  for (const a of d.active || []) running[a.stage] = (running[a.stage] || 0) + 1;
+  const rows = STAGES.filter(s => stageTotals(d, s).doneTasks || stageTotals(d, s).failTasks || running[s]).map(s => {
+    const t = stageTotals(d, s);
+    const from = [...edges.values()].filter(e => e.to === n && e.stage === s && e.done > 0)
+      .sort((a, b) => b.done - a.done).slice(0, 3)
+      .map(e => `${esc(e.from === n ? "本机" : e.from.name)} ${Math.round(100 * e.done / Math.max(1, t.doneTasks))}%`).join(" · ");
+    return `<tr><td class="s-${s}">${s.toUpperCase()}${running[s] ? ` <span class="run">▶${running[s]}</span>` : ""}</td>
+      <td class="num">${t.doneTasks}${t.failTasks ? `<span class="red">/${t.failTasks}✕</span>` : ""}</td>
+      <td class="num">${fmt(n.stageRate[s], 1)}/min</td><td class="src">← ${from || "—"}</td></tr>`;
+  });
+  n.q(".mix").innerHTML = rows.length ? rows.join("") : `<tr><td class="dim">尚未执行任何任务</td></tr>`;
+  const b = d.backends || {};
+  const faceBk = (b.face_providers || [])[0]?.replace("ExecutionProvider", "") || "";
+  const textBk = Object.values(b.text || {}).flat().includes("CUDAExecutionProvider") ? "CUDA" : Object.keys(b.text || {}).length ? "CPU" : "off";
+  n.q(".inv").textContent = `${d.os} ${d.arch} · ${d.cpu_name || "cpu"} · ${d.cores}T · RAM ${gb(L.mem?.total_mb)} · ` +
+    `${(L.gpus || []).map(g => g.name).join(", ") || "no GPU"} · face=${b.face}${faceBk ? "/" + faceBk : ""} · ocr/bge=${textBk} · sched=${b.scheduler}/${b.offload} · py${d.python}`;
+}
+
+function drawChart(cv, hist) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.strokeStyle = "#0d2b1b"; c.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(0, h * i / 4 + .5); c.lineTo(w, h * i / 4 + .5); c.stroke(); }
+  for (let i = 1; i < 12; i++) { c.beginPath(); c.moveTo(w * i / 12 + .5, 0); c.lineTo(w * i / 12 + .5, h); c.stroke(); }
+  const pts = hist.slice(-120), off = 120 - pts.length;
+  for (const [k, color] of [["cpu", "#39ff88"], ["gpu", "#ffb000"]]) {
+    c.beginPath(); let started = false;
+    pts.forEach((p, i) => {
+      if (p[k] == null) return;
+      const x = (off + i) / 119 * w, y = h - 2 - p[k] / 100 * (h - 4);
+      started ? c.lineTo(x, y) : c.moveTo(x, y); started = true;
+    });
+    c.strokeStyle = color; c.lineWidth = 1.5; c.shadowColor = color; c.shadowBlur = 6; c.stroke(); c.shadowBlur = 0;
+  }
+  c.font = "10px monospace";
+  c.fillStyle = "#39ff88"; c.fillText("CPU", 6, 12); c.fillStyle = "#ffb000"; c.fillText("GPU", 34, 12);
+  c.fillStyle = "#3f7a5a"; c.fillText("-120s", 6, h - 4); c.fillText("now", w - 24, h - 4);
+}
+
+// ---------- topology (animated, ~30 fps) ----------
+function layout() {
+  const list = [...nodes.values(), ...ext.values()], N = list.length;
+  const cx = 220, cy = 140, r = N > 1 ? 105 : 0;
+  list.forEach((n, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / Math.max(N, 1); n.x = cx + r * Math.cos(a); n.y = cy + r * Math.sin(a); });
+  return list;
+}
+function edgeGeom(e) {
+  // parallel lanes per stage so face/ocr/bge flows between the same pair stay visible
+  const dx = e.to.x - e.from.x, dy = e.to.y - e.from.y, L = Math.hypot(dx, dy) || 1;
+  const off = (STAGES.indexOf(e.stage) - 1.5) * 4, nx = -dy / L * off, ny = dx / L * off;
+  const k = 18 / L;   // stop at the node circles
+  return {x1: e.from.x + dx * k + nx, y1: e.from.y + dy * k + ny, x2: e.to.x - dx * k + nx, y2: e.to.y - dy * k + ny};
+}
+function drawTopo(now) {
+  const list = layout();
+  let s = "";
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+    s += `<line x1="${list[i].x}" y1="${list[i].y}" x2="${list[j].x}" y2="${list[j].y}" stroke="#0c2e1d" stroke-dasharray="2 5"/>`;
+  for (const e of edges.values()) {
+    if (e.rate <= 0 || e.from === e.to) continue;
+    const g = edgeGeom(e), wdt = Math.min(5, 0.8 + Math.log2(1 + e.rate) * 0.7);
+    s += `<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="${COLOR[e.stage]}" stroke-width="${wdt}" opacity=".35"/>`;
+  }
+  // running tasks right now (executor-side "active"), drawn as a pulsing lane
+  for (const n of nodes.values()) for (const a of n.data?.active || []) {
+    const src = resolveSource(a, n);
+    if (src === n) continue;
+    const g = edgeGeom({from: src, to: n, stage: a.stage});
+    s += `<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="${COLOR[a.stage] || "#fff"}" stroke-width="2" stroke-dasharray="4 4" opacity="${0.5 + 0.5 * Math.sin(now / 150)}"/>`;
+  }
+  for (let i = packets.length - 1; i >= 0; i--) {
+    const p = packets[i], age = (now - p.t0) / 900;
+    if (age > 1) { packets.splice(i, 1); continue; }
+    if (age < 0) continue;
+    const col = p.fail ? "#ff4d5e" : COLOR[p.e.stage];
+    if (p.e.from === p.e.to) {
+      s += `<circle cx="${p.e.to.x}" cy="${p.e.to.y}" r="${16 + 16 * age}" fill="none" stroke="${col}" stroke-width="1.5" opacity="${1 - age}"/>`;
+    } else {
+      const g = edgeGeom(p.e), x = g.x1 + (g.x2 - g.x1) * age, y = g.y1 + (g.y2 - g.y1) * age;
+      s += `<circle cx="${x}" cy="${y}" r="3.2" fill="${col}" style="filter:drop-shadow(0 0 4px ${col})"/>`;
+    }
+  }
+  for (const n of list) {
+    const col = n.external ? "#3ad6ff" : n.state === "online" ? "#39ff88" : n.state === "offline" ? "#ff4d5e" : "#3f7a5a";
+    const kind = n.external ? "SRC" : n.data?.latest?.gpus?.length ? "GPU" : n.data ? "CPU" : "--";
+    const rate = n.external ? "" : STAGES.map(st => n.stageRate?.[st] > 0 ? `<tspan fill="${COLOR[st]}">${fmt(n.stageRate[st], 0)}</tspan>` : "").filter(Boolean).join(" ");
+    s += `<g><circle cx="${n.x}" cy="${n.y}" r="15" fill="#04140c" stroke="${col}" stroke-width="1.5" ${n.external ? 'stroke-dasharray="3 3"' : ""} style="filter:drop-shadow(0 0 4px ${col})"/>
+      <text x="${n.x}" y="${n.y + 3}" fill="${col}" font-size="8" text-anchor="middle" font-family="monospace">${kind}</text>
+      <text x="${n.x}" y="${n.y + 29}" fill="${col}" font-size="10" text-anchor="middle" font-family="monospace">${esc(n.name.slice(0, 16))}</text>
+      <text x="${n.x}" y="${n.y + 40}" font-size="9" text-anchor="middle" font-family="monospace">${rate}</text></g>`;
+  }
+  $("topo").innerHTML = s;
+  requestAnimationFrame(drawTopo);
+}
+
+// ---------- flow matrix ----------
+function renderMatrix() {
+  const rows = new Map();   // "src>dst" -> {from, to, stage counts, rate}
+  for (const e of edges.values()) {
+    const k = `${e.from.id}>${e.to.id}`;
+    const r = rows.get(k) || {from: e.from, to: e.to, s: {}, f: {}, rate: 0};
+    const base = win ? (e.win0 || {done: e.done, fail: e.fail}) : {done: 0, fail: 0};
+    r.s[e.stage] = (r.s[e.stage] || 0) + Math.max(0, e.done - base.done);
+    r.f[e.stage] = (r.f[e.stage] || 0) + Math.max(0, e.fail - base.fail);
+    r.rate += e.rate;
+    rows.set(k, r);
+  }
+  const list = [...rows.values()].filter(r => STAGES.some(s => r.s[s] || r.f[s]))
+    .sort((a, b) => (a.from === a.to) - (b.from === b.to) || b.rate - a.rate);
+  $("matrix").innerHTML = list.length ? list.map(r => `<tr>
+    <td>${esc(r.from === r.to ? r.to.name + " ⟲ 本机" : r.from.name + " → " + r.to.name)}</td>
+    ${STAGES.map(s => `<td class="s-${s}">${r.s[s] || (r.f[s] ? 0 : "·")}${r.f[s] ? `<span class="red">/${r.f[s]}✕</span>` : ""}</td>`).join("")}
+    <td>${fmt(r.rate, 1)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="dim">暂无任务流。节点开始执行人脸 / OCR / BGE 后出现在这里。</td></tr>`;
+  $("matrix-note").textContent = win ? `单位：完成的任务数 · 测试窗口内（失败另计 ✕）` : "单位：完成的任务数（失败另计 ✕）· 服务启动以来累计 · /min 为近 60s";
+}
+
+function renderMixbar() {
+  const tot = {}, run = {};
+  for (const n of nodes.values()) {
+    if (n.state !== "online") continue;
+    for (const s of STAGES) tot[s] = (tot[s] || 0) + (n.stageRate[s] || 0);
+    for (const a of n.data?.active || []) run[a.stage] = (run[a.stage] || 0) + 1;
+  }
+  $("mixbar").innerHTML = `<span class="dim">POOL TASK MIX &gt;&gt;</span>` + STAGES.map(s =>
+    `<span class="s-${s}"><b>${s.toUpperCase()}</b> ${fmt(tot[s] || 0, 1)}/min${run[s] ? ` <span class="run">▶${run[s]}</span>` : ""}</span>`).join("");
+}
+
+// ---------- polling ----------
+async function fetchJson(url, ms) {
+  const r = await fetch(url, {cache:"no-store", signal:AbortSignal.timeout(ms)});
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+
+async function pollNode(n) {
+  // nodes without the resource API (old code, ESP32 boards) are re-checked every 15 s, not every second
+  if (n.state === "unsupported" && Date.now() - (n.lastTry || 0) < 15000) return;
+  n.lastTry = Date.now();
+  const t0 = performance.now();
+  try {
+    const d = await fetchJson((n.url || "") + "/api/sysstats", 3000);
+    n.rtt = performance.now() - t0;
+    if (n.state === "offline") log(`<span class="cyan">RECOVER</span> ${esc(n.name)} 重新上线`);
+    n.state = "online"; n.fails = 0; n.data = d;
+    for (const s of STAGES) n.stageRate[s] = pushRate(n.stageSamples[s] ||= [], d.sampled_at, stageTotals(d, s).done);
+    n.rate = n.stageRate[unit] || 0;
+    trackFlows(n, d);
+    // individual processing records (bounded server-side; the counters above stay exact)
+    for (const r of (d.recent || []).slice().reverse()) {
+      if (r.finished_at <= n.lastSeen) continue;
+      if (n.lastSeen > 0 && r.outcome === "done")
+        log(`<span>EXEC</span> <b>${esc(n.name)}</b> <span class="dim">&lt;-</span> ${esc(r.source_label)} <span class="s-${r.stage}">${r.stage.toUpperCase()}</span> x${r.photos} OK <span class="dim">${r.duration_ms}ms</span>`);
+    }
+    if (d.recent?.length) n.lastSeen = Math.max(n.lastSeen, ...d.recent.map(r => r.finished_at));
+    else if (!n.lastSeen) n.lastSeen = 1;
+    if (win && !win.end) accumulate(n);
+  } catch (e) {
+    // never answered (404, or firmware boards that hang on unknown paths) -> no resource API, not "lost"
+    if (e.message === "404" || (!n.data && ++n.fails >= 2)) n.state = "unsupported";
+    else if (n.data && ++n.fails >= 3 && n.state !== "offline") {
+      n.state = "offline"; n.rate = 0; n.stageRate = {};
+      log(`<span class="red">LOST</span> ${esc(n.name)} 无响应（连续 3 次超时），节点已退出或网络中断`, "red");
+    }
+  }
+  renderCard(n);
+}
+
+function newNode(id, name, url, self) {
+  const n = {id, name, url, self, state: "connecting", fails: 0, rate: 0, rtt: null, lastSeen: 0, stageRate: {}, stageSamples: {}};
+  nodes.set(id, n); makeCard(n);
+  return n;
+}
+
+async function discover() {
+  try {
+    const {nodes: list} = await fetchJson("/api/mesh", 15000);
+    for (const m of list) {
+      if (!m.online) continue;
+      let n = nodes.get(m.id);
+      if (!n && m.self && nodes.has("self")) {          // promote the placeholder created at startup
+        n = nodes.get("self"); nodes.delete("self"); n.id = m.id; nodes.set(m.id, n);
+        for (const [k, e] of [...edges]) if (k.includes("self")) edges.delete(k);
+      }
+      if (!n) {
+        n = newNode(m.id, m.name, m.url || "", !!m.self);
+        log(`<span class="cyan">JOIN</span> ${esc(m.name)} ${esc(m.url || "(local)")} power=${m.power ?? "?"} helper=${m.helper ?? "?"}`);
+      }
+      n.url = m.url || ""; n.name = m.name;
+      ext.delete("ext:" + m.name);
+    }
+  } catch { log(`<span class="red">ERR</span> /api/mesh 不可读，稍后重试`); }
+  finally { setTimeout(discover, 10000); }
+}
+
+// ---------- test window ----------
+function accumulate(n) {
+  const L = n.data?.latest; if (!L) return;
+  let w = win.nodes[n.id];
+  const tt = unitTotals(n.data);
+  if (!w) w = win.nodes[n.id] = {name: n.name, t0: n.data.sampled_at, done0: tt.done, fail0: tt.fail, cpu: [], gpu: [], rtt: [], inventory: null};
+  w.t1 = n.data.sampled_at; w.done = tt.done - w.done0; w.fail = tt.fail - w.fail0;
+  if (L.cpu != null) w.cpu.push(L.cpu);
+  const gu = (L.gpus || []).map(g => g.util).filter(v => v != null);
+  if (gu.length) w.gpu.push(gu.reduce((a, b) => a + b) / gu.length);
+  if (n.rtt != null) w.rtt.push(n.rtt);
+  w.inventory = {os: n.data.os, arch: n.data.arch, cpu: n.data.cpu_name, cores: n.data.cores,
+                 ram_mb: L.mem?.total_mb, gpus: (L.gpus || []).map(g => ({name: g.name, vram_mb: g.mem_total_mb})),
+                 backends: n.data.backends, url: n.url || n.data.url};
+}
+
+function windowRows() {
+  return [...nodes.values()].map(n => {
+    const w = win?.nodes[n.id];
+    const secs = w ? Math.max(0, w.t1 - w.t0) : null;
+    const pNow = w ? (secs > 0 ? w.done / secs * 60 : 0) : n.rate;
+    return {n, w, secs, pNow, done: w ? w.done : unitTotals(n.data).done, fail: w ? w.fail : unitTotals(n.data).fail,
+      cpuAvg: w ? avg(w.cpu) : n.data?.latest?.cpu, cpuPeak: w ? peak(w.cpu) : null,
+      gpuAvg: w ? avg(w.gpu) : null, gpuPeak: w ? peak(w.gpu) : null,
+      rtt: w ? avg(w.rtt) : n.rtt, base: baseOf(n), bn: bottleneck(n)};
+  });
+}
+
+function poolMetrics(rows) {
+  const live = rows.filter(r => r.n.state === "online" || r.w);
+  const P = live.reduce((s, r) => s + (r.pNow || 0), 0);
+  // every node that did this kind of work (or has a baseline) must have a baseline for η/S to be honest
+  const part = live.filter(r => r.done > 0 || r.base);
+  const bases = part.map(r => r.base).filter(v => v > 0);
+  const complete = part.length > 0 && bases.length === part.length;
+  const sum = bases.reduce((a, b) => a + b, 0);
+  return {P, sum: complete ? sum : null, eta: complete && sum ? P / sum * 100 : null,
+          S: complete && bases.length ? P / Math.max(...bases) : null,
+          missing: part.filter(r => !(r.base > 0)).map(r => r.n.name)};
+}
+
+function renderReport() {
+  const rows = windowRows(), pm = poolMetrics(rows);
+  if (document.activeElement?.classList.contains("base")) return pm;   // don't clobber typing
+  $("report").innerHTML = rows.map(r => `<tr>
+    <td>${esc(r.n.name)}${r.n.state === "offline" ? ' <span class="red">LOST</span>' : ""}</td>
+    <td>${r.secs == null ? "live" : fmt(r.secs)}</td><td>${r.done}</td><td class="${r.fail ? "red" : ""}">${r.fail}</td>
+    <td>${fmt(r.pNow, 2)}</td>
+    <td><input class="base" data-name="${esc(r.n.name)}" value="${r.base ?? ""}" placeholder="—"></td>
+    <td>${pm.P > 0 ? pct(100 * r.pNow / pm.P) : "—"}</td>
+    <td>${pct(r.cpuAvg)}</td><td>${pct(r.cpuPeak)}</td><td>${pct(r.gpuAvg)}</td><td>${pct(r.gpuPeak)}</td>
+    <td>${fmt(r.rtt)}ms</td><td><span class="tag ${r.bn[1]}">${r.bn[0]}</span></td>
+    <td><button data-set="${esc(r.n.name)}" data-v="${r.pNow}" ${r.w && r.secs > 0 ? "" : "disabled"}>SET P_i</button></td></tr>`).join("") +
+    `<tr class="pool"><td>POOL · ${unit}</td><td>${win ? fmt(((win.end || Date.now()) - win.start) / 1000) : "60"}</td>
+     <td>${rows.reduce((s, r) => s + r.done, 0)}</td><td>${rows.reduce((s, r) => s + r.fail, 0)}</td>
+     <td>${fmt(pm.P, 2)}</td><td>Σ ${fmt(pm.sum, 2)}</td><td>η ${pm.eta == null ? "—" : fmt(pm.eta, 1) + "%"}</td>
+     <td colspan="7" style="text-align:left">S = ${pm.S == null ? "—" : fmt(pm.S, 2) + "×"}${pm.missing.length ? ` <span class="dim">· 缺少基线: ${esc(pm.missing.join(", "))}</span>` : ""}</td></tr>`;
+  const on = rows.filter(r => r.n.state === "online" && r.n.data?.latest);
+  const sat = on.filter(r => ["GPU-BOUND", "CPU-BOUND", "CPU 预处理", "VRAM", "RAM"].includes(r.bn[0]));
+  const idle = on.filter(r => r.bn[0] === "IDLE");
+  const lost = rows.filter(r => r.n.state === "offline");
+  let msg;
+  if (!on.length) msg = "等待数据";
+  else if (lost.length) msg = `节点退出: ${lost.map(r => r.n.name).join(", ")} — 其任务需由其余节点承担`;
+  else if (sat.length && idle.length) msg = `调度不均: ${sat.map(r => r.n.name + "(" + r.bn[0] + ")").join(", ")} 饱和，而 ${idle.map(r => r.n.name).join(", ")} 空闲`;
+  else if (sat.length) msg = sat.map(r => r.n.name + " → " + r.bn[0]).join(" · ");
+  else if (on.every(r => r.bn[0] === "IDLE")) msg = "全部空闲 — 负载不足，无法判断瓶颈（请提交任务或开始压测）";
+  else if (on.some(r => r.bn[0] === "I/O·调度等待")) msg = "设备在执行任务但 CPU/GPU 均未饱和 → 瓶颈在 I/O、上传或调度准入";
+  else msg = "负载均衡，暂无明显瓶颈";
+  $("bneck").textContent = "BOTTLENECK >> " + msg;
+  return pm;
+}
+
+function renderKpis(pm) {
+  const all = [...nodes.values()], on = all.filter(n => n.state === "online" && n.data?.latest);
+  $("k-nodes").textContent = `${on.length}/${all.length}`;
+  $("k-pool").textContent = fmt(pm.P, 1);
+  $("k-pool-s").textContent = `${unit} 张/min · ${win ? "测试窗口" : "近 60s"}`;
+  $("k-sum").textContent = fmt(pm.sum, 1);
+  $("k-eta").textContent = pm.eta == null ? "—" : fmt(pm.eta, 1) + "%";
+  $("k-s").textContent = pm.S == null ? "—" : fmt(pm.S, 2) + "×";
+  const rows = windowRows();
+  const done = rows.reduce((s, r) => s + r.done, 0), fail = rows.reduce((s, r) => s + r.fail, 0);
+  $("k-done").innerHTML = `${done}<span class="dim">/</span><span class="${fail ? "red" : ""}">${fail}</span>`;
+  $("k-done-s").textContent = `${unit} · ${win ? "测试窗口内" : "服务启动以来"}`;
+  const cpus = on.map(n => n.data.latest.cpu).filter(v => v != null);
+  const gpus = on.flatMap(n => n.data.latest.gpus.map(g => g.util)).filter(v => v != null);
+  $("k-cpu").textContent = pct(avg(cpus));
+  $("k-gpu").textContent = pct(avg(gpus));
+  $("k-gpu-s").textContent = `${gpus.length} 张 GPU 平均`;
+}
+
+async function tick() {
+  await Promise.all([...nodes.values()].map(pollNode));
+  renderKpis(renderReport());
+  renderMatrix();
+  renderMixbar();
+  if (win) {
+    const secs = ((win.end || Date.now()) - win.start) / 1000;
+    $("w-status").innerHTML = win.end
+      ? `<span class="amber">窗口已结束</span> ${hhmmss(win.start / 1000)} → ${hhmmss(win.end / 1000)} · ${fmt(secs)}s · 可导出或 SET P_i`
+      : `<span class="red">● REC</span> ${hhmmss(win.start / 1000)} 起 · ${fmt(secs)}s · η/S 按 ${unit}`;
+  }
+  $("clock").textContent = new Date().toLocaleString("zh-CN", {hour12:false}) + "  ";
+  setTimeout(tick, 1000);
+}
+
+// ---------- controls ----------
+$("unit").onchange = e => {
+  unit = e.target.value;
+  try { localStorage.setItem("coscene-unit", unit); } catch {}
+  for (const n of nodes.values()) n.rate = n.stageRate[unit] || 0;
+  if (win && !win.end) log(`<span class="amber">WARN</span> 窗口进行中切换了计量单位，η/S 计数仍按开始时的单位，建议重新开窗`);
+};
+$("w-start").onclick = () => {
+  win = {start: Date.now(), end: null, unit, nodes: {}};
+  for (const e of edges.values()) e.win0 = {done: e.done, fail: e.fail};
+  $("w-start").disabled = true; $("w-stop").disabled = false;
+  log(`<span class="red">REC</span> 测试窗口开始 · η/S unit=${unit} · 节点 ${[...nodes.values()].filter(n => n.state === "online").map(n => n.name).join(", ")}`);
+};
+$("w-stop").onclick = () => {
+  win.end = Date.now();
+  $("w-start").disabled = false; $("w-stop").disabled = true;
+  const pm = poolMetrics(windowRows());
+  log(`<span class="amber">STOP</span> 测试窗口结束 · ${fmt((win.end - win.start) / 1000)}s · P_pool=${fmt(pm.P, 2)}/min · η=${pm.eta == null ? "—" : fmt(pm.eta, 1) + "%"} · S=${pm.S == null ? "—" : fmt(pm.S, 2)}`);
+};
+$("report").addEventListener("click", e => {
+  const b = e.target.closest("button[data-set]"); if (!b) return;
+  (baselines[unit] ||= {})[b.dataset.set] = Math.round(Number(b.dataset.v) * 100) / 100;
+  saveBaselines();
+  log(`<span class="cyan">BASE</span> P_i(${esc(b.dataset.set)}, ${unit}) = ${fmt(b.dataset.v, 2)} 张/min`);
+});
+$("report").addEventListener("change", e => {
+  const i = e.target.closest("input.base"); if (!i) return;
+  const v = parseFloat(i.value);
+  baselines[unit] ||= {};
+  if (v > 0) baselines[unit][i.dataset.name] = v; else delete baselines[unit][i.dataset.name];
+  saveBaselines();
+});
+
+function exportData() {
+  const rows = windowRows(), pm = poolMetrics(rows);
+  return {
+    generated_at: new Date().toISOString(), unit, unit_desc: `${unit} 阶段正确完成的照片数 / 分钟（η/S 计量）`,
+    window: win ? {start: new Date(win.start).toISOString(), end: win.end ? new Date(win.end).toISOString() : null,
+                   seconds: ((win.end || Date.now()) - win.start) / 1000, sample_interval_s: 1} : null,
+    pool: {P_pool: pm.P, sum_P_i: pm.sum, eta_pool_pct: pm.eta, S: pm.S, missing_baselines: pm.missing,
+           done: rows.reduce((s, r) => s + r.done, 0), failed: rows.reduce((s, r) => s + r.fail, 0)},
+    bottleneck: $("bneck").textContent.replace("BOTTLENECK >> ", ""),
+    flows: [...edges.values()].map(e => {
+      const base = win ? (e.win0 || {done: e.done, fail: e.fail}) : {done: 0, fail: 0};
+      return {source: e.from.name, executor: e.to.name, stage: e.stage, done_tasks: e.done - base.done,
+              failed_tasks: e.fail - base.fail, rate_per_min_60s: e.rate};
+    }).filter(f => f.done_tasks || f.failed_tasks),
+    nodes: rows.map(r => ({name: r.n.name, state: r.n.state, url: r.n.url || r.n.data?.url, window_s: r.secs,
+      done: r.done, failed: r.fail, throughput_per_min: r.pNow, baseline_P_i: r.base ?? null,
+      stage_rate_per_min: r.n.stageRate, cpu_avg: r.cpuAvg, cpu_peak: r.cpuPeak, gpu_avg: r.gpuAvg, gpu_peak: r.gpuPeak,
+      rtt_ms: r.rtt, bottleneck: r.bn[0], inventory: r.w?.inventory || (r.n.data ? {os: r.n.data.os, cpu: r.n.data.cpu_name,
+        cores: r.n.data.cores, gpus: (r.n.data.latest?.gpus || []).map(g => g.name), backends: r.n.data.backends} : null)})),
+  };
+}
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+$("w-json").onclick = () => download(`fabric-report-${stamp()}.json`, JSON.stringify(exportData(), null, 2), "application/json");
+$("w-csv").onclick = () => {
+  const d = exportData(), cols = ["name","state","window_s","done","failed","throughput_per_min","baseline_P_i","cpu_avg","cpu_peak","gpu_avg","gpu_peak","rtt_ms","bottleneck"];
+  const lines = [cols.join(",")].concat(d.nodes.map(n => cols.map(c => JSON.stringify(n[c] ?? "")).join(",")));
+  lines.push(["POOL", d.unit, d.window?.seconds ?? "", d.pool.done, d.pool.failed, d.pool.P_pool, d.pool.sum_P_i ?? "", `eta=${d.pool.eta_pool_pct ?? ""}`, `S=${d.pool.S ?? ""}`].join(","));
+  lines.push("", "source,executor,stage,done_tasks,failed_tasks,rate_per_min_60s");
+  for (const f of d.flows) lines.push([f.source, f.executor, f.stage, f.done_tasks, f.failed_tasks, f.rate_per_min_60s].map(v => JSON.stringify(v)).join(","));
+  download(`fabric-report-${stamp()}.csv`, "﻿" + lines.join("\n"), "text/csv");
+};
+
+log(`<span class="cyan">INIT</span> fabric monitor up · polling /api/mesh + /api/sysstats @1Hz`);
+// show this machine immediately; /api/mesh pings every peer and can take several seconds
+fetchJson("/api/sysstats", 4000).then(d => { if (!nodes.size) newNode("self", d.node, "", true); }).catch(() => {});
+tick();
+discover();
+requestAnimationFrame(drawTopo);
+</script>
+</body>
+</html>
