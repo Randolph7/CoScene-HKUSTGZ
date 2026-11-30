@@ -1,10 +1,14 @@
 """OpenAI 兼容 Chat Completions 的最小流式客户端（纯标准库，无第三方依赖）。
 
+支持两件事：
+  * 纯文本流式输出（记忆整理用）
+  * 流式 + function calling（Agent 主循环用）
+
 环境变量：
     AGENT_API_BASE / COSCENE_API_BASE   默认 https://api.deepseek.com
     AGENT_API_KEY  / DEEPSEEK_API_KEY / COSCENE_API_KEY
     AGENT_MODEL                         默认 deepseek-chat
-    AGENT_MAX_TOKENS                    默认 800，控制回复长度与成本
+    AGENT_MAX_TOKENS                    默认 800
 """
 from __future__ import annotations
 
@@ -13,7 +17,6 @@ import os
 import urllib.error
 import urllib.request
 
-# 运行时状态：接口实际返回的模型名、token 用量
 state: dict = {"model": None, "usage": None}
 
 
@@ -46,7 +49,6 @@ def max_tokens() -> int:
 
 
 def check_config() -> None:
-    """启动时先检查，避免用户聊到一半才发现没配 key。"""
     if not api_key():
         raise LLMError(
             "未配置 API Key。请先执行：\n"
@@ -54,21 +56,10 @@ def check_config() -> None:
             "（也支持 DEEPSEEK_API_KEY / COSCENE_API_KEY）")
 
 
-def stream_chat(messages: list[dict], temperature: float = 0.7,
-                timeout: int = 90):
-    """逐块产出模型输出的文本增量。"""
-    check_config()
-    body = json.dumps({
-        "model": api_model(),
-        "messages": messages,
-        "stream": True,
-        "temperature": temperature,
-        "max_tokens": max_tokens(),
-    }).encode("utf-8")
-
+def _post(payload: dict, timeout: int):
     req = urllib.request.Request(
         f"{api_base()}/chat/completions",
-        data=body,
+        data=json.dumps(payload).encode("utf-8"),
         method="POST",
         headers={
             "Authorization": f"Bearer {api_key()}",
@@ -76,25 +67,44 @@ def stream_chat(messages: list[dict], temperature: float = 0.7,
             "Accept": "text/event-stream",
         },
     )
-
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "ignore")[:300]
         raise LLMError(f"接口返回 HTTP {e.code}：{detail}") from None
     except urllib.error.URLError as e:
         raise LLMError(f"网络不通：{e.reason}") from None
 
-    with resp:
+
+def stream_events(messages: list[dict], tools: list[dict] | None = None,
+                  temperature: float = 0.7, timeout: int = 90):
+    """产出事件：
+         {"type": "text", "text": "..."}          文本增量
+         {"type": "tool_calls", "calls": [...]}   本轮要调用的工具（完整参数）
+    """
+    check_config()
+    payload = {
+        "model": api_model(),
+        "messages": messages,
+        "stream": True,
+        "temperature": temperature,
+        "max_tokens": max_tokens(),
+    }
+    if tools:
+        payload["tools"] = tools
+
+    pending: dict[int, dict] = {}
+
+    with _post(payload, timeout) as resp:
         for raw in resp:
             line = raw.decode("utf-8", "ignore").strip()
             if not line.startswith("data:"):
                 continue
-            payload = line[5:].strip()
-            if payload == "[DONE]":
-                return
+            chunk = line[5:].strip()
+            if chunk == "[DONE]":
+                break
             try:
-                obj = json.loads(payload)
+                obj = json.loads(chunk)
             except json.JSONDecodeError:
                 continue
 
@@ -107,6 +117,35 @@ def stream_chat(messages: list[dict], temperature: float = 0.7,
             if not choices:
                 continue
             delta = choices[0].get("delta") or {}
-            chunk = delta.get("content")
-            if chunk:
-                yield chunk
+
+            if delta.get("content"):
+                yield {"type": "text", "text": delta["content"]}
+
+            for tc in delta.get("tool_calls") or []:
+                idx = tc.get("index", 0)
+                slot = pending.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                if tc.get("id"):
+                    slot["id"] = tc["id"]
+                fn = tc.get("function") or {}
+                if fn.get("name"):
+                    slot["name"] = fn["name"]
+                if fn.get("arguments"):
+                    slot["arguments"] += fn["arguments"]
+
+    if pending:
+        calls = []
+        for idx in sorted(pending):
+            slot = pending[idx]
+            calls.append({
+                "id": slot["id"] or f"call_{idx}",
+                "type": "function",
+                "function": {"name": slot["name"], "arguments": slot["arguments"] or "{}"},
+            })
+        yield {"type": "tool_calls", "calls": calls}
+
+
+def stream_chat(messages: list[dict], temperature: float = 0.7, timeout: int = 90):
+    """只要文本增量的简化接口（记忆整理用）。"""
+    for ev in stream_events(messages, tools=None, temperature=temperature, timeout=timeout):
+        if ev["type"] == "text":
+            yield ev["text"]

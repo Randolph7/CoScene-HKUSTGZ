@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import sys
@@ -20,6 +21,7 @@ import time
 
 import llm
 import memory
+import tools
 
 APP_DIR = os.path.expanduser("~/.agent")
 DB_PATH = os.path.join(APP_DIR, "memory.db")
@@ -36,6 +38,9 @@ SYSTEM_PROMPT = (
     "说话简短、直接、口语化，像身边的朋友，不要罗列要点除非对方要求。"
     "屏幕很小，尽量控制在三句话以内；需要展开时先问一句再展开。"
     "不确定的事情直接说不确定，不要编造。"
+    "你能调用 search_photos 在局域网照片网里检索照片和幻灯片。"
+    "工具返回的 photo_id 是照片编号，不是“第几张”；回答时说“编号 3 的那张”，"
+    "并优先按 rank 描述相关性。"
 )
 
 
@@ -82,12 +87,32 @@ def stream_reply(conn: sqlite3.Connection, user_text: str) -> str:
     t0 = time.time()
     ttft = None
     try:
-        for chunk in llm.stream_chat(messages):
-            if ttft is None:
-                ttft = time.time() - t0
-            parts.append(chunk)
-            sys.stdout.write(chunk)
-            sys.stdout.flush()
+        # 最多两轮：先决定要不要调工具，拿到结果后再生成最终回答
+        for _round in range(3):
+            calls: list[dict] = []
+            for ev in llm.stream_events(messages, tools=tools.SCHEMA):
+                if ev["type"] == "text":
+                    if ttft is None:
+                        ttft = time.time() - t0
+                    parts.append(ev["text"])
+                    sys.stdout.write(ev["text"])
+                    sys.stdout.flush()
+                elif ev["type"] == "tool_calls":
+                    calls = ev["calls"]
+            if not calls:
+                break
+
+            messages.append({"role": "assistant", "content": None, "tool_calls": calls})
+            for call in calls:
+                name = call["function"]["name"]
+                try:
+                    args = json.loads(call["function"].get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                print(dim(f"  · 调用 {name}({args.get('query', args)})"), flush=True)
+                result = tools.dispatch(name, args)
+                print(dim(f"  · 返回 {result[:120]}"), flush=True)
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
     except llm.LLMError as e:
         sys.stdout.write(f"\n[出错了] {e}\n")
         return ""

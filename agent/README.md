@@ -14,9 +14,10 @@
 
 | 文件 | 作用 |
 |---|---|
-| `agent.py` | 主循环、命令、上下文拼装 |
-| `llm.py` | OpenAI 兼容流式客户端（`urllib` + SSE） |
+| `agent.py` | 主循环、命令、上下文拼装、工具循环 |
+| `llm.py` | OpenAI 兼容流式客户端（`urllib` + SSE），支持 function calling |
 | `memory.py` | 滚动摘要 + 结构化事实 + 上下文注入 |
+| `tools.py` | 工具注册与调度，目前接 `search_photos` |
 | `PLAN.md` | 路线图与设计取舍 |
 
 ## 部署
@@ -80,6 +81,21 @@ AGENT_TIMING=1 ~/agent/run.sh   # 显示首字延迟与 token 用量
 ## 状态
 
 - ✅ P0 骨架 / P1 流式对话 / P2 短期记忆 / P3 摘要与事实
+- ✅ P4 工具调用（`search_photos` → 节点的 `POST /api/search`）
 - ⬜ P3 后半：FTS 历史召回
-- ⬜ P4 工具调用（接 `/api/search`）
 - ⬜ P5 语音
+
+## 和节点的配合
+
+`search_photos` 把问题转发给 `AGENT_NODE_URL`（默认 `http://127.0.0.1:8765`）指向的 CoScene 节点。
+
+**注意接口是表单编码**，不是 JSON：
+
+```
+POST /api/search
+Content-Type: application/x-www-form-urlencoded
+
+q=注意力机制
+```
+
+发 JSON 会被解析成空查询，静默退化为按时间排序——看起来像查到了，其实什么都没匹配。
