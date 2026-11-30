@@ -87,6 +87,18 @@ def search_photos(query: str, limit: int = 5) -> str:
          "score": round(float(r.get("score", 0)), 3), "kind": r.get("kind")}
         for i, r in enumerate(results[:limit])
     ]
+    # 把前两条的实际文字一并带回。否则模型很容易凭常识编造内容——
+    # 实测中它会在没调 photo_detail 的情况下描述并不存在的要点。
+    for item in items[:2]:
+        try:
+            meta = _get_json(f"/api/photo/{item['photo_id']}/meta")
+            text = (meta.get("ocr_text") or meta.get("slide_text") or "").strip()
+            if text:
+                lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+                item["text"] = "\n".join(lines)[:300]
+        except Exception:
+            pass
+
     return json.dumps(
         {"query": query, "total": len(results), "returned": len(items), "items": items},
         ensure_ascii=False,
