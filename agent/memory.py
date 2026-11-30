@@ -125,11 +125,13 @@ def _make_summary(conn, rows: list[tuple[int, str, str]]) -> None:
     conn.commit()
 
 
-def _make_facts(conn, rows: list[tuple[int, str, str]]) -> None:
+def _make_facts(conn, rows: list[tuple[int, str, str]]) -> int:
+    """返回新写入/更新的条数。0 表示这轮没有可记的事实。"""
     dialog = "\n".join(f"{'用户' if r == 'user' else '助手'}：{c}" for _, r, c in rows)
     text = _ask(FACT_PROMPT, dialog, max_tokens=300)
     if not text or text.strip() == "无":
-        return
+        return 0
+    written = 0
     for line in text.splitlines():
         line = line.strip().lstrip("-• ").strip()
         if "=" not in line:
@@ -142,8 +144,10 @@ def _make_facts(conn, rows: list[tuple[int, str, str]]) -> None:
             "INSERT INTO facts(key,value,updated_ts) VALUES(?,?,?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_ts=excluded.updated_ts",
             (key, value, time.time()))
+        written += 1
     conn.commit()
     _trim_facts(conn)
+    return written
 
 
 def _trim_facts(conn) -> None:
@@ -171,8 +175,9 @@ def consolidate(conn) -> list[str]:
     last_fact = _meta(conn, "last_fact_turn", 0)
     rows = _collect(conn, last_fact)
     if len(rows) >= FACT_TRIGGER:
-        _make_facts(conn, rows)
+        written = _make_facts(conn, rows)
         _set_meta(conn, "last_fact_turn", rows[-1][0])
-        events.append("已更新事实")
+        if written:
+            events.append(f"已更新事实 +{written}")
 
     return events
