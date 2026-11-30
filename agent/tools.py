@@ -1,6 +1,10 @@
 """Agent 可调用的工具。
 
-第一版只接一个：search_photos —— 把问题转发给局域网里的 CoScene 节点。
+目前两个，都转发给局域网里的 CoScene 节点：
+
+  search_photos(query)      按内容检索，返回排好序的照片编号
+  photo_detail(photo_id)    读取某张照片识别出的文字（OCR）
+
 节点地址来自 AGENT_NODE_URL，默认本机 8765。
 
 注意：`/api/search` 收的是 **表单编码**（不是 JSON），见 coscene/server.py 里
@@ -35,12 +39,35 @@ SCHEMA = [
                 "required": ["query"],
             },
         },
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "photo_detail",
+            "description": (
+                "读取某一张照片或幻灯片里识别出来的文字。"
+                "当用户问'那页写了什么'、'念一下内容'、'具体讲讲'时，"
+                "先用 search_photos 拿到 photo_id，再用这个工具看内容。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "photo_id": {"type": "integer", "description": "照片编号，来自 search_photos 的结果"}
+                },
+                "required": ["photo_id"],
+            },
+        },
+    },
 ]
 
 
 def node_url() -> str:
     return (os.environ.get("AGENT_NODE_URL") or "http://127.0.0.1:8765").rstrip("/")
+
+
+def _get_json(path: str, timeout: int = 15) -> dict:
+    with urllib.request.urlopen(f"{node_url()}{path}", timeout=timeout) as resp:
+        return json.load(resp)
 
 
 def search_photos(query: str, limit: int = 5) -> str:
@@ -66,13 +93,34 @@ def search_photos(query: str, limit: int = 5) -> str:
     )
 
 
+def photo_detail(photo_id: int) -> str:
+    meta = _get_json(f"/api/photo/{int(photo_id)}/meta")
+    text = (meta.get("ocr_text") or meta.get("slide_text") or "").strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return json.dumps(
+        {
+            "photo_id": meta.get("id"),
+            "name": meta.get("name"),
+            "text": "\n".join(lines)[:600],
+            "empty": not bool(lines),
+        },
+        ensure_ascii=False,
+    )
+
+
 def dispatch(name: str, args: dict) -> str:
-    if name == "search_photos":
-        query = str((args or {}).get("query", "")).strip()
-        if not query:
-            return "错误：query 不能为空"
-        try:
+    args = args or {}
+    try:
+        if name == "search_photos":
+            query = str(args.get("query", "")).strip()
+            if not query:
+                return "错误：query 不能为空"
             return search_photos(query)
-        except Exception as exc:                      # 网络/节点问题都要回给模型
-            return f"检索失败：{type(exc).__name__}: {exc}"
+        if name == "photo_detail":
+            pid = args.get("photo_id")
+            if pid is None:
+                return "错误：缺少 photo_id"
+            return photo_detail(int(pid))
+    except Exception as exc:                       # 网络/节点问题都要回给模型，别让它猜
+        return f"调用 {name} 失败：{type(exc).__name__}: {exc}"
     return f"未知工具：{name}"
