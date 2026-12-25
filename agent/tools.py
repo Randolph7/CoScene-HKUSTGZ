@@ -18,6 +18,11 @@ import os
 import urllib.parse
 import urllib.request
 
+if __package__:
+    from . import lan_peer
+else:
+    import lan_peer
+
 SCHEMA = [
     {
         "type": "function",
@@ -62,11 +67,19 @@ SCHEMA = [
 
 
 def node_url() -> str:
+    if os.environ.get("AGENT_NODE_PEER"):
+        return lan_peer.node_url()
     return (os.environ.get("AGENT_NODE_URL") or "http://127.0.0.1:8765").rstrip("/")
 
 
+def _open(request, timeout):
+    if os.environ.get("AGENT_NODE_PEER"):
+        return lan_peer.direct.open(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
 def _get_json(path: str, timeout: int = 15) -> dict:
-    with urllib.request.urlopen(f"{node_url()}{path}", timeout=timeout) as resp:
+    with _open(f"{node_url()}{path}", timeout=timeout) as resp:
         return json.load(resp)
 
 
@@ -78,7 +91,7 @@ def search_photos(query: str, limit: int = 5) -> str:
         method="POST",
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with _open(req, timeout=30) as resp:
         payload = json.load(resp)
 
     results = payload.get("results", [])
