@@ -13,6 +13,8 @@ Thumbs.db
 firmware/**/secrets.h
 
 # Local model assets, runtime logs and credentials
+/agent/HANDOVER.md
+*.db.lock
 *.onnx
 *.onnx_data
 *.log
